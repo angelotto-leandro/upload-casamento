@@ -1,7 +1,7 @@
 // Código compartilhado pelas funções da API (arquivos que começam com "_" não viram rota na Vercel).
 import {
   S3Client, PutObjectCommand, HeadObjectCommand, DeleteObjectsCommand,
-  ListObjectsV2Command, CreateMultipartUploadCommand, UploadPartCommand, CompleteMultipartUploadCommand, AbortMultipartUploadCommand,
+  ListObjectsV2Command, ListMultipartUploadsCommand, CreateMultipartUploadCommand, UploadPartCommand, CompleteMultipartUploadCommand, AbortMultipartUploadCommand,
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { createClient } from '@supabase/supabase-js';
@@ -119,26 +119,76 @@ export async function objectSize(key) {
   }
 }
 
-/** Soma o tamanho de todos os arquivos do bucket. */
-export async function espacoUsado() {
-  let bytes = 0;
-  let arquivos = 0;
+/** Lista todos os arquivos do bucket: [{ Key, Size, LastModified }]. */
+async function listarBucket() {
+  const todos = [];
   let ContinuationToken;
   do {
     const r = await r2().send(new ListObjectsV2Command({ Bucket: BUCKET(), ContinuationToken }));
-    for (const o of r.Contents ?? []) {
-      bytes += o.Size ?? 0;
-      arquivos++;
-    }
+    todos.push(...(r.Contents ?? []));
     ContinuationToken = r.IsTruncated ? r.NextContinuationToken : undefined;
   } while (ContinuationToken);
-  return { bytes, arquivos };
+  return todos;
+}
+
+const SOLTO_APOS = 2 * 60 * 60 * 1000; // envios com menos de 2 h podem estar em andamento: não mexe
+
+/**
+ * Espaço ocupado no R2 e "arquivos soltos": pedaços de envios que não terminaram
+ * (o arquivo está no R2, mas a foto nunca foi registrada no banco).
+ */
+export async function espacoUsado() {
+  const [objetos, linhas] = await Promise.all([
+    listarBucket(),
+    todasAsLinhas(() => db().from('fotos').select('id')),
+  ]);
+  const registrados = new Set(linhas.map((l) => l.id));
+  const agora = Date.now();
+  let bytes = 0;
+  const soltos = [];
+  for (const o of objetos) {
+    bytes += o.Size ?? 0;
+    const id = /^fotos\/([0-9a-f-]{36})\//i.exec(o.Key)?.[1];
+    const antigo = agora - new Date(o.LastModified ?? 0).getTime() > SOLTO_APOS;
+    if (antigo && (!id || !registrados.has(id))) soltos.push(o);
+  }
+  return {
+    bytes,
+    arquivos: objetos.length,
+    soltos: { arquivos: soltos.length, bytes: soltos.reduce((t, o) => t + (o.Size ?? 0), 0) },
+    _chavesSoltas: soltos.map((o) => o.Key),
+  };
+}
+
+/** Apaga os arquivos soltos e os envios em pedaços abandonados há mais de 1 dia. */
+export async function limparSoltos() {
+  const { _chavesSoltas } = await espacoUsado();
+  await deleteObjects(_chavesSoltas);
+
+  let abandonados = 0;
+  const r = await r2().send(new ListMultipartUploadsCommand({ Bucket: BUCKET() }));
+  for (const u of r.Uploads ?? []) {
+    if (Date.now() - new Date(u.Initiated ?? 0).getTime() > 24 * 60 * 60 * 1000) {
+      await r2()
+        .send(new AbortMultipartUploadCommand({ Bucket: BUCKET(), Key: u.Key, UploadId: u.UploadId }))
+        .then(() => abandonados++)
+        .catch(() => {});
+    }
+  }
+  return { apagados: _chavesSoltas.length, abandonados };
 }
 
 export async function deleteObjects(keyList) {
-  const Objects = keyList.filter(Boolean).map((Key) => ({ Key }));
-  if (!Objects.length) return;
-  await r2().send(new DeleteObjectsCommand({ Bucket: BUCKET(), Delete: { Objects, Quiet: true } }));
+  const todos = keyList.filter(Boolean);
+  for (let i = 0; i < todos.length; i += 1000) {
+    const Objects = todos.slice(i, i + 1000).map((Key) => ({ Key }));
+    const r = await r2().send(new DeleteObjectsCommand({ Bucket: BUCKET(), Delete: { Objects, Quiet: true } }));
+    if (r.Errors?.length) {
+      // O R2 recusou apagar algum arquivo (ex.: o token não tem permissão de escrita)
+      const e = r.Errors[0];
+      throw new Error(`O R2 não apagou ${r.Errors.length} arquivo(s): ${e.Code || ''} ${e.Message || ''}`.trim());
+    }
+  }
 }
 
 /** Converte uma linha do banco no formato que o site usa. */
@@ -197,5 +247,6 @@ export const clean = (v, max) => {
 
 export function sendError(res, err) {
   console.error(err);
-  res.status(500).json({ erro: err?.message?.startsWith('Variável') ? err.message : 'Erro no servidor. Tente de novo.' });
+  const visivel = /^(Variável|O R2 não apagou)/.test(err?.message || '');
+  res.status(500).json({ erro: visivel ? err.message : 'Erro no servidor. Tente de novo.' });
 }

@@ -144,11 +144,25 @@ function AbaFotos({ senha, dados, setDados, recarregar }) {
   const [msg, setMsg] = useState('');
 
   const [espaco, setEspaco] = useState(null);
-  useEffect(() => {
+  const calcularEspaco = () =>
     admin(senha, { acao: 'espaco' })
       .then(setEspaco)
       .catch(() => setEspaco({ erro: true }));
-  }, [senha, fotos.length]);
+  useEffect(() => {
+    calcularEspaco();
+  }, [senha, fotos.length]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function limparSoltos() {
+    if (!confirm('Apagar os arquivos de envios que não terminaram? As fotos da galeria não são afetadas.')) return;
+    try {
+      const r = await admin(senha, { acao: 'limpar' });
+      alert(`Pronto: ${r.apagados} arquivo(s) solto(s) apagado(s).`);
+    } catch (e) {
+      alert(e.message);
+    }
+    setEspaco(null);
+    calcularEspaco();
+  }
 
   const totais = useMemo(
     () => ({
@@ -200,7 +214,7 @@ function AbaFotos({ senha, dados, setDados, recarregar }) {
 
   return (
     <main className="mx-auto max-w-6xl px-4 py-6">
-      <Espaco espaco={espaco} />
+      <Espaco espaco={espaco} onLimpar={limparSoltos} />
 
       <section className="mt-5 grid grid-cols-2 sm:grid-cols-4 gap-3">
         <Numero rotulo="Fotos e vídeos" valor={fotos.length} />
@@ -278,7 +292,7 @@ function AbaFotos({ senha, dados, setDados, recarregar }) {
 
 const GRATIS = 10 * 1e9; // 10 GB grátis no R2
 
-function Espaco({ espaco }) {
+function Espaco({ espaco, onLimpar }) {
   const usado = espaco?.bytes ?? 0;
   const pct = Math.min(100, (100 * usado) / GRATIS);
   const passou = usado > GRATIS;
@@ -303,8 +317,20 @@ function Espaco({ espaco }) {
       )}
       {!passou && pct > 80 && <p className="mt-2 text-sm text-amber-700">Perto do limite grátis.</p>}
       <p className="mt-2 text-xs text-muted-foreground">
-        Soma de tudo no bucket: miniaturas, versões médias, originais e vídeos.
+        Soma de tudo no bucket: miniaturas, versões médias, originais e vídeos. Atualiza na hora (o painel da Cloudflare
+        pode levar horas).
       </p>
+      {espaco?.soltos?.arquivos > 0 && (
+        <div className="mt-3 flex flex-col sm:flex-row sm:items-center gap-2 rounded-xl bg-muted px-4 py-3 text-sm">
+          <p className="flex-1">
+            <strong>{espaco.soltos.arquivos} arquivo(s) solto(s)</strong> ({formatarTamanho(espaco.soltos.bytes)}): sobras de
+            envios que não terminaram. Não aparecem na galeria.
+          </p>
+          <Button variant="outline" size="sm" onClick={onLimpar}>
+            <Trash2 /> Apagar sobras
+          </Button>
+        </div>
+      )}
     </section>
   );
 }

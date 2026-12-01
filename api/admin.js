@@ -1,10 +1,11 @@
 // POST /api/admin  (cabeçalho x-admin-password)
 // Corpo: { acao: 'entrar' }                  → só confere a senha
 //        { acao: 'listar' }                  → todas as fotos, com o link do original
-//        { acao: 'espaco' }                  → quanto o bucket do R2 está ocupando
+//        { acao: 'espaco' }                  → quanto o bucket do R2 está ocupando (e os arquivos soltos)
+//        { acao: 'limpar' }                  → apaga arquivos de envios que não terminaram
 //        { acao: 'ocultar', id, oculta }     → esconde/mostra uma foto na galeria
 //        { acao: 'excluir', id }             → apaga a foto do R2 e do banco
-import { db, keys, deleteObjects, espacoUsado, adminOk, toPhoto, todasAsLinhas, UUID_RE, sendError } from './_lib.js';
+import { db, keys, deleteObjects, espacoUsado, limparSoltos, adminOk, toPhoto, todasAsLinhas, UUID_RE, sendError } from './_lib.js';
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ erro: 'Use POST' });
@@ -20,8 +21,11 @@ export default async function handler(req, res) {
 
     if (acao === 'espaco') {
       res.setHeader('Cache-Control', 'no-store');
-      return res.json(await espacoUsado());
+      const { _chavesSoltas, ...espaco } = await espacoUsado();
+      return res.json(espaco);
     }
+
+    if (acao === 'limpar') return res.json(await limparSoltos());
 
     if (acao === 'listar') {
       const linhas = await todasAsLinhas(() => db().from('fotos').select('*').order('created_at', { ascending: true }));
