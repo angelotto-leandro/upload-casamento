@@ -1,0 +1,43 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --background: 36 33% 97%;
+    --foreground: 24 10% 12%;
+    --primary: 24 10% 12%;
+    --primary-foreground: 36 33% 97%;
+    --secondary: 34 20% 91%;
+    --secondary-foreground: 24 10% 12%;
+    --muted: 34 20% 92%;
+    --muted-foreground: 24 6% 42%;
+    --accent: 34 20% 91%;
+    --accent-foreground: 24 10% 12%;
+    --destructive: 0 65% 48%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 30 15% 85%;
+    --input: 30 15% 82%;
+    --ring: 24 10% 40%;
+  }
+
+  html,
+  body {
+    background: #0e0d0c;
+    color: hsl(var(--foreground));
+    -webkit-tap-highlight-color: transparent;
+  }
+  body {
+    @apply font-sans antialiased;
+  }
+}
+
+@media print {
+  html,
+  body {
+    background: #fff !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+}

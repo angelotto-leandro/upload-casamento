@@ -1,0 +1,347 @@
+import { useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
+import QRCode from 'qrcode';
+import { ArrowLeft, Download, Eye, EyeOff, Loader2, LogOut, Printer, QrCode, Images, Trash2 } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { CASAL } from '@/config';
+import { admin } from '@/lib/api';
+import { montarLista, podeSalvarEmPasta, salvarEmPasta, baixarZips } from '@/lib/baixarTudo';
+import { cn } from '@/lib/utils';
+
+const K_SENHA = 'album.admin';
+const lerSenha = () => {
+  try {
+    return sessionStorage.getItem(K_SENHA) || '';
+  } catch {
+    return '';
+  }
+};
+
+const formatarTamanho = (b) =>
+  b >= 1e9 ? `${(b / 1e9).toFixed(1).replace('.', ',')} GB` : `${Math.max(1, Math.round(b / 1e6))} MB`;
+
+export default function Admin() {
+  const [senha, setSenha] = useState(lerSenha);
+  const [dados, setDados] = useState(null);
+  const [erro, setErro] = useState('');
+  const [carregando, setCarregando] = useState(false);
+  const [aba, setAba] = useState('fotos');
+
+  async function entrar(s = senha) {
+    setCarregando(true);
+    setErro('');
+    try {
+      const r = await admin(s, { acao: 'listar' });
+      setDados(r);
+      try {
+        sessionStorage.setItem(K_SENHA, s);
+      } catch {
+        /* ignora */
+      }
+    } catch (e) {
+      setErro(e.message);
+      setDados(null);
+    } finally {
+      setCarregando(false);
+    }
+  }
+
+  useEffect(() => {
+    if (senha) entrar(senha);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  function sair() {
+    try {
+      sessionStorage.removeItem(K_SENHA);
+    } catch {
+      /* ignora */
+    }
+    setSenha('');
+    setDados(null);
+  }
+
+  if (!dados) {
+    return (
+      <div className="min-h-[100svh] bg-background flex items-center justify-center px-5">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            entrar();
+          }}
+          className="w-full max-w-sm rounded-3xl border bg-white p-7 shadow-sm"
+        >
+          <p className="text-[11px] tracking-[0.25em] uppercase text-muted-foreground text-center">Área dos noivos</p>
+          <h1 className="font-heading text-4xl font-semibold text-center mt-1">
+            {CASAL.noivo} &amp; {CASAL.noiva}
+          </h1>
+          <label className="block mt-6">
+            <span className="text-xs text-muted-foreground">Senha</span>
+            <input
+              type="password"
+              value={senha}
+              onChange={(e) => setSenha(e.target.value)}
+              autoFocus
+              autoComplete="current-password"
+              className="mt-1 w-full h-12 rounded-xl border border-input px-4 text-base outline-none focus:border-ring"
+            />
+          </label>
+          {erro && <p className="mt-3 text-sm text-destructive">{erro}</p>}
+          <Button type="submit" disabled={!senha || carregando} className="mt-5 w-full h-12 rounded-full tracking-widest uppercase">
+            {carregando && <Loader2 className="animate-spin" />} Entrar
+          </Button>
+          <Link to="/" className="block text-center mt-4 text-xs text-muted-foreground underline underline-offset-4">
+            Voltar ao site
+          </Link>
+        </form>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-[100svh] bg-background text-foreground">
+      <header className="no-print sticky top-0 z-20 border-b bg-background/90 backdrop-blur">
+        <div className="mx-auto max-w-6xl flex items-center gap-2 px-4 h-16">
+          <Link to="/" className="p-2 -ml-2 text-muted-foreground hover:text-foreground" aria-label="Voltar">
+            <ArrowLeft className="w-5 h-5" />
+          </Link>
+          <h1 className="font-heading text-2xl font-semibold flex-1">Área dos noivos</h1>
+          <Button variant="ghost" size="sm" onClick={sair}>
+            <LogOut /> Sair
+          </Button>
+        </div>
+        <nav className="mx-auto max-w-6xl px-4 flex gap-1">
+          {[
+            ['fotos', Images, 'Fotos'],
+            ['qr', QrCode, 'QR codes das mesas'],
+          ].map(([id, Icone, rotulo]) => (
+            <button
+              key={id}
+              onClick={() => setAba(id)}
+              className={cn(
+                'flex items-center gap-2 px-3 py-2.5 text-sm border-b-2 -mb-px',
+                aba === id ? 'border-foreground font-medium' : 'border-transparent text-muted-foreground'
+              )}
+            >
+              <Icone className="w-4 h-4" /> {rotulo}
+            </button>
+          ))}
+        </nav>
+      </header>
+
+      {aba === 'fotos' ? (
+        <AbaFotos senha={senha} dados={dados} setDados={setDados} recarregar={() => entrar()} />
+      ) : (
+        <AbaQr codigo={dados.codigo} />
+      )}
+    </div>
+  );
+}
+
+// ── Fotos ────────────────────────────────────────────────────────────────────
+function AbaFotos({ senha, dados, setDados, recarregar }) {
+  const fotos = dados.fotos;
+  const [progresso, setProgresso] = useState(null);
+  const [msg, setMsg] = useState('');
+
+  const totais = useMemo(
+    () => ({
+      originais: fotos.filter((f) => f.original).length,
+      tamanho: fotos.reduce((s, f) => s + (f.originalTamanho || 0), 0),
+      ocultas: fotos.filter((f) => f.oculta).length,
+    }),
+    [fotos]
+  );
+
+  async function baixarTodas() {
+    setMsg('');
+    const lista = montarLista(fotos);
+    const onProgresso = (feitos, total) => setProgresso({ feitos, total });
+    setProgresso({ feitos: 0, total: lista.length });
+    try {
+      const prefixo = `album-${CASAL.noivo}-${CASAL.noiva}`.toLowerCase();
+      const falhas = podeSalvarEmPasta() ? await salvarEmPasta(lista, onProgresso) : await baixarZips(lista, prefixo, onProgresso);
+      setMsg(
+        falhas.length
+          ? `Pronto, mas ${falhas.length} foto(s) falharam: ${falhas.slice(0, 5).join(', ')}${falhas.length > 5 ? '…' : ''}. Rode de novo para tentar só as que faltaram.`
+          : `Pronto! ${lista.length} fotos baixadas.`
+      );
+    } catch (e) {
+      if (e.name !== 'AbortError') setMsg(`Erro: ${e.message}`);
+    } finally {
+      setProgresso(null);
+    }
+  }
+
+  async function alternarOculta(f) {
+    try {
+      await admin(senha, { acao: 'ocultar', id: f.id, oculta: !f.oculta });
+      setDados((d) => ({ ...d, fotos: d.fotos.map((x) => (x.id === f.id ? { ...x, oculta: !f.oculta } : x)) }));
+    } catch (e) {
+      alert(e.message);
+    }
+  }
+
+  async function excluir(f) {
+    if (!confirm('Excluir esta foto para sempre? Ela some da galeria e do armazenamento.')) return;
+    try {
+      await admin(senha, { acao: 'excluir', id: f.id });
+      setDados((d) => ({ ...d, fotos: d.fotos.filter((x) => x.id !== f.id) }));
+    } catch (e) {
+      alert(e.message);
+    }
+  }
+
+  return (
+    <main className="mx-auto max-w-6xl px-4 py-6">
+      <section className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <Numero rotulo="Fotos" valor={fotos.length} />
+        <Numero rotulo="Com original" valor={totais.originais} />
+        <Numero rotulo="Tamanho dos originais" valor={formatarTamanho(totais.tamanho)} />
+        <Numero rotulo="Ocultas na galeria" valor={totais.ocultas} />
+      </section>
+
+      <section className="mt-5 rounded-2xl border bg-white p-5">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-4">
+          <div className="flex-1">
+            <h2 className="font-medium">Baixar todas as fotos</h2>
+            <p className="text-sm text-muted-foreground mt-1">
+              Baixa a versão original de cada foto (ou a versão média, quando o original não chegou).
+              {podeSalvarEmPasta()
+                ? ' Você escolhe uma pasta no computador e as fotos são salvas direto nela. Se parar no meio, é só rodar de novo: as que já estão na pasta são puladas.'
+                : ' As fotos vêm em arquivos ZIP de até 500 MB. Use um computador; no Chrome ou Edge as fotos podem ir direto para uma pasta.'}
+            </p>
+          </div>
+          <div className="flex gap-2">
+            <Button variant="outline" onClick={recarregar} disabled={!!progresso}>
+              Atualizar
+            </Button>
+            <Button onClick={baixarTodas} disabled={!!progresso || !fotos.length} className="rounded-full px-6">
+              {progresso ? <Loader2 className="animate-spin" /> : <Download />}
+              {progresso ? `${progresso.feitos} / ${progresso.total}` : 'Baixar todas'}
+            </Button>
+          </div>
+        </div>
+        {progresso && (
+          <div className="mt-4 h-1.5 rounded-full bg-muted overflow-hidden">
+            <div className="h-full bg-foreground transition-[width]" style={{ width: `${(100 * progresso.feitos) / progresso.total}%` }} />
+          </div>
+        )}
+        {msg && <p className="mt-3 text-sm">{msg}</p>}
+      </section>
+
+      <ul className="mt-6 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
+        {[...fotos].reverse().map((f) => (
+          <li key={f.id} className={cn('rounded-xl border bg-white overflow-hidden', f.oculta && 'opacity-50')}>
+            <a href={f.original || f.media} target="_blank" rel="noreferrer" className="block aspect-square bg-muted">
+              <img src={f.miniatura} alt="" loading="lazy" className="h-full w-full object-cover" />
+            </a>
+            <div className="p-2 text-xs">
+              <p className="truncate font-medium">{f.nome || 'Sem nome'}</p>
+              <p className="truncate text-muted-foreground">
+                {f.mesa ? `Mesa ${f.mesa} · ` : ''}
+                {new Date(f.criadoEm).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}
+              </p>
+              {f.recado && <p className="mt-1 line-clamp-2 italic text-muted-foreground">“{f.recado}”</p>}
+              <div className="mt-2 flex gap-1">
+                <Button variant="outline" size="sm" className="flex-1 h-7" onClick={() => alternarOculta(f)} title={f.oculta ? 'Mostrar na galeria' : 'Ocultar da galeria'}>
+                  {f.oculta ? <Eye /> : <EyeOff />}
+                </Button>
+                <Button variant="outline" size="sm" className="flex-1 h-7 text-destructive" onClick={() => excluir(f)} title="Excluir">
+                  <Trash2 />
+                </Button>
+              </div>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </main>
+  );
+}
+
+function Numero({ rotulo, valor }) {
+  return (
+    <div className="rounded-2xl border bg-white p-4">
+      <p className="text-xs text-muted-foreground">{rotulo}</p>
+      <p className="text-2xl font-semibold mt-1">{valor}</p>
+    </div>
+  );
+}
+
+// ── QR codes ─────────────────────────────────────────────────────────────────
+function AbaQr({ codigo }) {
+  const [endereco, setEndereco] = useState(window.location.origin);
+  const [mesas, setMesas] = useState(20);
+  const [cartoes, setCartoes] = useState([]);
+
+  useEffect(() => {
+    let cancelado = false;
+    const n = Math.min(Math.max(0, Number(mesas) || 0), 200);
+    const lista = [null, ...Array.from({ length: n }, (_, i) => String(i + 1))];
+    Promise.all(
+      lista.map(async (mesa) => {
+        const url = new URL(endereco || window.location.origin);
+        if (codigo) url.searchParams.set('c', codigo);
+        if (mesa) url.searchParams.set('mesa', mesa);
+        const svg = await QRCode.toString(url.toString(), { type: 'svg', margin: 1, errorCorrectionLevel: 'M' });
+        return { mesa, url: url.toString(), svg };
+      })
+    )
+      .then((r) => !cancelado && setCartoes(r))
+      .catch(() => !cancelado && setCartoes([]));
+    return () => {
+      cancelado = true;
+    };
+  }, [endereco, mesas, codigo]);
+
+  return (
+    <main className="mx-auto max-w-6xl px-4 py-6">
+      <section className="no-print rounded-2xl border bg-white p-5">
+        <div className="grid sm:grid-cols-[1fr_auto_auto] gap-3 items-end">
+          <label className="block">
+            <span className="text-xs text-muted-foreground">Endereço do site</span>
+            <input
+              value={endereco}
+              onChange={(e) => setEndereco(e.target.value)}
+              className="mt-1 w-full h-10 rounded-lg border border-input px-3 text-sm outline-none focus:border-ring"
+            />
+          </label>
+          <label className="block">
+            <span className="text-xs text-muted-foreground">Número de mesas</span>
+            <input
+              type="number"
+              min={0}
+              max={200}
+              value={mesas}
+              onChange={(e) => setMesas(e.target.value)}
+              className="mt-1 w-full sm:w-32 h-10 rounded-lg border border-input px-3 text-sm outline-none focus:border-ring"
+            />
+          </label>
+          <Button onClick={() => window.print()} className="h-10">
+            <Printer /> Imprimir
+          </Button>
+        </div>
+        <p className="text-sm text-muted-foreground mt-3">
+          Cada mesa tem seu QR code: assim você sabe de que mesa veio cada foto. O primeiro cartão é um QR geral, sem
+          mesa (para o convite, o telão ou a entrada).
+          {codigo
+            ? ' Os QR codes já incluem o código de acesso: só quem escaneia consegue enviar fotos.'
+            : ' Dica: configure UPLOAD_CODE na Vercel para que só quem escaneia o QR consiga enviar fotos.'}
+        </p>
+      </section>
+
+      <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 print:grid-cols-2 print:gap-6 print:mt-0">
+        {cartoes.map((c) => (
+          <div key={c.mesa ?? 'geral'} className="rounded-2xl border bg-white p-6 text-center break-inside-avoid print:rounded-none">
+            <p className="text-[10px] tracking-[0.3em] uppercase text-muted-foreground">Nosso Álbum de Casamento</p>
+            <p className="font-heading text-3xl font-semibold mt-1">
+              {CASAL.noivo} &amp; {CASAL.noiva}
+            </p>
+            <div className="mx-auto mt-4 w-44 [&_svg]:w-full [&_svg]:h-auto" dangerouslySetInnerHTML={{ __html: c.svg }} />
+            <p className="mt-3 text-sm">Aponte a câmera e envie suas fotos da festa</p>
+            <p className="mt-2 font-heading text-2xl">{c.mesa ? `Mesa ${c.mesa}` : 'Geral'}</p>
+          </div>
+        ))}
+      </div>
+    </main>
+  );
+}
