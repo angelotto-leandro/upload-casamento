@@ -1,7 +1,7 @@
 // Código compartilhado pelas funções da API (arquivos que começam com "_" não viram rota na Vercel).
 import {
   S3Client, PutObjectCommand, HeadObjectCommand, DeleteObjectsCommand,
-  CreateMultipartUploadCommand, UploadPartCommand, CompleteMultipartUploadCommand, AbortMultipartUploadCommand,
+  ListObjectsV2Command, CreateMultipartUploadCommand, UploadPartCommand, CompleteMultipartUploadCommand, AbortMultipartUploadCommand,
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { createClient } from '@supabase/supabase-js';
@@ -117,6 +117,22 @@ export async function objectSize(key) {
     if (e?.$metadata?.httpStatusCode === 404 || e?.name === 'NotFound') return null;
     throw e;
   }
+}
+
+/** Soma o tamanho de todos os arquivos do bucket. */
+export async function espacoUsado() {
+  let bytes = 0;
+  let arquivos = 0;
+  let ContinuationToken;
+  do {
+    const r = await r2().send(new ListObjectsV2Command({ Bucket: BUCKET(), ContinuationToken }));
+    for (const o of r.Contents ?? []) {
+      bytes += o.Size ?? 0;
+      arquivos++;
+    }
+    ContinuationToken = r.IsTruncated ? r.NextContinuationToken : undefined;
+  } while (ContinuationToken);
+  return { bytes, arquivos };
 }
 
 export async function deleteObjects(keyList) {

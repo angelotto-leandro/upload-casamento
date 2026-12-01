@@ -16,7 +16,7 @@ Cada foto é salva em 3 versões: uma **miniatura** para a grade da galeria, uma
 
 **Vídeos** são aceitos até **4 GB** (cerca de 10 minutos em 4K). Vídeos e arquivos acima de 20 MB vão **em pedaços** de 10 MB ou mais: se a internet cair, só o pedaço que falhou é reenviado. O celular também tira uma capa do vídeo para a galeria.
 
-**Espaço:** o R2 dá **10 GB grátis**, o bastante para ~2.000 fotos com original. Com muitos vídeos grandes, o excedente custa **US$ 0,015 por GB por mês** (50 GB a mais ≈ US$ 0,75/mês), e não há cobrança pelo tráfego. O total ocupado aparece no `/admin`. Para ser cobrado, a Cloudflare usa o cartão cadastrado no Passo 2.
+**Espaço:** o R2 dá **10 GB grátis**, o bastante para ~2.000 fotos com original. Com muitos vídeos grandes, o excedente custa **US$ 0,015 por GB por mês** (50 GB a mais ≈ US$ 0,75/mês), e não há cobrança pelo tráfego. O espaço ocupado (com barra até os 10 GB grátis) aparece no `/admin`. Para ser cobrado, a Cloudflare usa o cartão cadastrado no Passo 2.
 
 > Vídeos do iPhone em HEVC podem não tocar em alguns celulares Android antigos ou no Firefox. O botão de baixar funciona sempre.
 

@@ -18,7 +18,7 @@ const lerSenha = () => {
 };
 
 const formatarTamanho = (b) =>
-  b >= 1e9 ? `${(b / 1e9).toFixed(1).replace('.', ',')} GB` : `${Math.max(1, Math.round(b / 1e6))} MB`;
+  !b ? '0 MB' : b >= 1e9 ? `${(b / 1e9).toFixed(1).replace('.', ',')} GB` : `${Math.max(1, Math.round(b / 1e6))} MB`;
 
 export default function Admin() {
   const [senha, setSenha] = useState(lerSenha);
@@ -143,6 +143,13 @@ function AbaFotos({ senha, dados, setDados, recarregar }) {
   const [progresso, setProgresso] = useState(null);
   const [msg, setMsg] = useState('');
 
+  const [espaco, setEspaco] = useState(null);
+  useEffect(() => {
+    admin(senha, { acao: 'espaco' })
+      .then(setEspaco)
+      .catch(() => setEspaco({ erro: true }));
+  }, [senha, fotos.length]);
+
   const totais = useMemo(
     () => ({
       originais: fotos.filter((f) => f.original).length,
@@ -193,7 +200,9 @@ function AbaFotos({ senha, dados, setDados, recarregar }) {
 
   return (
     <main className="mx-auto max-w-6xl px-4 py-6">
-      <section className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+      <Espaco espaco={espaco} />
+
+      <section className="mt-5 grid grid-cols-2 sm:grid-cols-4 gap-3">
         <Numero rotulo="Fotos e vídeos" valor={fotos.length} />
         <Numero rotulo="Com original" valor={totais.originais} />
         <Numero rotulo="Tamanho dos originais" valor={formatarTamanho(totais.tamanho)} />
@@ -264,6 +273,39 @@ function AbaFotos({ senha, dados, setDados, recarregar }) {
         ))}
       </ul>
     </main>
+  );
+}
+
+const GRATIS = 10 * 1e9; // 10 GB grátis no R2
+
+function Espaco({ espaco }) {
+  const usado = espaco?.bytes ?? 0;
+  const pct = Math.min(100, (100 * usado) / GRATIS);
+  const passou = usado > GRATIS;
+  return (
+    <section className="rounded-2xl border bg-white p-5">
+      <div className="flex items-baseline justify-between gap-3">
+        <h2 className="font-medium">Espaço usado no R2</h2>
+        <p className="text-sm text-muted-foreground">
+          {!espaco ? 'Calculando…' : espaco.erro ? 'Não foi possível calcular' : `${formatarTamanho(usado)} de 10 GB grátis`}
+        </p>
+      </div>
+      <div className="mt-3 h-2.5 rounded-full bg-muted overflow-hidden">
+        <div
+          className={cn('h-full rounded-full transition-[width] duration-700', passou ? 'bg-destructive' : pct > 80 ? 'bg-amber-500' : 'bg-primary')}
+          style={{ width: `${espaco && !espaco.erro ? Math.max(pct, usado ? 1 : 0) : 0}%` }}
+        />
+      </div>
+      {passou && (
+        <p className="mt-2 text-sm text-destructive">
+          Passou do plano grátis: o excedente ({formatarTamanho(usado - GRATIS)}) custa cerca de US$ 0,015 por GB por mês.
+        </p>
+      )}
+      {!passou && pct > 80 && <p className="mt-2 text-sm text-amber-700">Perto do limite grátis.</p>}
+      <p className="mt-2 text-xs text-muted-foreground">
+        Soma de tudo no bucket: miniaturas, versões médias, originais e vídeos.
+      </p>
+    </section>
   );
 }
 
