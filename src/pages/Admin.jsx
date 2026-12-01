@@ -334,7 +334,7 @@ function AbaQr({ codigo }) {
           mesa (para o convite, o telão ou a entrada).
           {codigo
             ? ' Os QR codes já incluem o código de acesso: só quem escaneia consegue enviar fotos.'
-            : ' Dica: configure UPLOAD_CODE na Vercel para que só quem escaneia o QR consiga enviar fotos.'}
+            : ''}
         </p>
       </section>
 
