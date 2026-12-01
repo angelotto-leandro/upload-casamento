@@ -1,6 +1,12 @@
 // "Baixar todas" da página de administração.
 import { downloadZip } from 'client-zip';
-import { baixarArquivo, salvarBlob } from './download';
+import { salvarBlob } from './download';
+
+async function abrir(url) {
+  const r = await fetch(url, { mode: 'cors', cache: 'no-store' });
+  if (!r.ok) throw new Error(`Erro ${r.status}`);
+  return r;
+}
 
 const PARTE_MAX = 500 * 1024 * 1024; // ZIPs de até ~500 MB (o navegador monta o ZIP na memória)
 
@@ -45,11 +51,10 @@ export async function salvarEmPasta(arquivos, onProgresso) {
       try {
         const existe = await pasta.getFileHandle(a.nome).then((h) => h.getFile()).then((f) => f.size > 0).catch(() => false);
         if (!existe) {
-          const blob = await baixarArquivo(a.url);
+          // Grava direto no disco enquanto baixa (vídeos grandes não passam pela memória)
+          const r = await abrir(a.url);
           const h = await pasta.getFileHandle(a.nome, { create: true });
-          const w = await h.createWritable();
-          await w.write(blob);
-          await w.close();
+          await r.body.pipeTo(await h.createWritable());
         }
       } catch {
         falhas.push(a.nome);
@@ -84,7 +89,7 @@ export async function baixarZips(arquivos, prefixo, onProgresso) {
     async function* itens() {
       for (const a of partes[p]) {
         try {
-          yield { name: a.nome, input: await baixarArquivo(a.url) };
+          yield { name: a.nome, input: await abrir(a.url) };
         } catch {
           falhas.push(a.nome);
         }

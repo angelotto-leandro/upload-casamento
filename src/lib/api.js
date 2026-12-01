@@ -26,10 +26,11 @@ function put(url, blob, tipo, onProgresso) {
   return new Promise((ok, falha) => {
     const xhr = new XMLHttpRequest();
     xhr.open('PUT', url);
-    xhr.setRequestHeader('Content-Type', tipo);
+    if (tipo) xhr.setRequestHeader('Content-Type', tipo);
     xhr.timeout = 3 * 60 * 1000 + blob.size / 50; // +20 s por MB (vídeos grandes em internet lenta)
     xhr.upload.onprogress = (e) => e.lengthComputable && onProgresso(e.loaded);
-    xhr.onload = () => (xhr.status < 300 ? ok() : falha(new Error(`Falha no envio (${xhr.status})`)));
+    xhr.onload = () =>
+      xhr.status < 300 ? ok(xhr.getResponseHeader('ETag')) : falha(new Error(`Falha no envio (${xhr.status})`));
     xhr.onerror = () => falha(new Error('Sem conexão'));
     xhr.ontimeout = () => falha(new Error('A conexão demorou demais'));
     xhr.send(blob);
@@ -49,7 +50,44 @@ async function tentar(fn, vezes = 4) {
   }
 }
 
-export const VIDEO_MAX = 200 * 1024 * 1024; // igual ao limite da API
+export const VIDEO_MAX = 4096 * 1024 * 1024; // 4 GB — igual ao limite da API (api/_lib.js)
+
+/**
+ * Envia um arquivo grande em pedaços, 3 de cada vez. Cada pedaço que falha é
+ * reenviado sozinho, sem perder o que já foi. → { uploadId, partes: [{ PartNumber, ETag }] }
+ */
+async function enviarEmPedacos(file, { uploadId, parteTamanho, urls }, onBytes) {
+  const enviados = new Array(urls.length).fill(0);
+  const partes = [];
+  const fila = urls.map((url, i) => ({ url, numero: i + 1 }));
+
+  let parou = false;
+  async function trabalhador() {
+    while (fila.length && !parou) {
+      const { url, numero } = fila.shift();
+      const pedaco = file.slice((numero - 1) * parteTamanho, numero * parteTamanho);
+      let etag;
+      try {
+        etag = await tentar(
+          () =>
+            put(url, pedaco, null, (n) => {
+              enviados[numero - 1] = n;
+              onBytes(enviados.reduce((a, b) => a + b, 0));
+            }),
+          6
+        );
+      } catch (e) {
+        parou = true; // um pedaço desistiu depois de 6 tentativas: para os outros também
+        throw e;
+      }
+      if (!etag) throw new Error('Configure o CORS do R2 com "ExposeHeaders": ["ETag"]');
+      enviados[numero - 1] = pedaco.size;
+      partes.push({ PartNumber: numero, ETag: etag });
+    }
+  }
+  await Promise.all([trabalhador(), trabalhador(), trabalhador()]);
+  return { uploadId, partes };
+}
 
 /**
  * Envia uma foto ou vídeo: prepara as versões, envia ao R2 e registra no banco.
@@ -59,7 +97,7 @@ export async function enviarArquivo(file, { codigo, nome, legenda, mesa }, onPro
   onProgresso(0.01);
   const video = ehVideo(file);
   if (video && file.size > VIDEO_MAX) {
-    const e = new Error('Vídeo grande demais (máximo de 200 MB, cerca de 1 minuto).');
+    const e = new Error('Vídeo grande demais (máximo de 4 GB).');
     e.status = 413;
     throw e;
   }
@@ -87,10 +125,13 @@ export async function enviarArquivo(file, { codigo, nome, legenda, mesa }, onPro
   const total = partes.reduce((s, p) => s + p.blob.size, 0);
   let concluido = 0;
   let temOriginal = false;
+  let pedacos = null;
 
   for (const p of partes) {
+    const progresso = (n) => onProgresso(0.03 + (0.92 * (concluido + n)) / total);
     try {
-      await tentar(() => put(p.url, p.blob, p.tipo, (n) => onProgresso(0.03 + (0.92 * (concluido + n)) / total)));
+      if (typeof p.url === 'string') await tentar(() => put(p.url, p.blob, p.tipo, progresso));
+      else pedacos = await enviarEmPedacos(p.blob, p.url, progresso);
       if (p.original) temOriginal = true;
     } catch (e) {
       if (p.obrigatoria) throw e;
@@ -106,6 +147,7 @@ export async function enviarArquivo(file, { codigo, nome, legenda, mesa }, onPro
       tipo: video ? 'video' : 'foto',
       originalExt: ext,
       temOriginal,
+      pedacos,
       nome,
       legenda,
       mesa,

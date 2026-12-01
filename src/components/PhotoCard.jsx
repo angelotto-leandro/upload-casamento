@@ -119,6 +119,16 @@ export default function PhotoCard({ photo, index, isAdmin, onDelete }) {
                   <button
                     onClick={async (e) => {
                       e.stopPropagation();
+                      if (isVideo) {
+                        // Vídeos podem ser enormes: o próprio link já baixa o arquivo (sem carregar tudo na memória)
+                        const a = document.createElement('a');
+                        a.href = arquivo;
+                        a.download = nomeArquivo(photo);
+                        document.body.appendChild(a);
+                        a.click();
+                        a.remove();
+                        return;
+                      }
                       setBaixando(true);
                       try {
                         await salvarFoto(arquivo, nomeArquivo(photo));

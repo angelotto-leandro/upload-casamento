@@ -34,7 +34,7 @@ export default function Upload() {
       if (ehVideo(file) && file.size > VIDEO_MAX) {
         toast({
           title: 'Vídeo muito grande',
-          description: `"${file.name}" tem ${Math.round(file.size / 1e6)} MB. O máximo é 200 MB (cerca de 1 minuto).`,
+          description: `"${file.name}" tem ${(file.size / 1024 ** 3).toFixed(1).replace('.', ',')} GB. O máximo é 4 GB.`,
           variant: 'destructive',
         });
         continue;

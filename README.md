@@ -14,7 +14,11 @@ Na galeria, o botão **Admin** (cadeado) pede a `ADMIN_PASSWORD`: com ele vocês
 
 Cada foto é salva em 3 versões: uma **miniatura** para a grade da galeria, uma **média** (2048 px) para ver e baixar, e o **original** do celular para vocês. As versões menores são feitas no próprio celular do convidado, então o envio é rápido e quase nada passa pela Vercel.
 
-**Vídeos** são aceitos até **200 MB** (cerca de 1 minuto em Full HD); o celular tira uma capa do vídeo para a galeria. Com os 10 GB grátis do R2, cabem ~2.000 fotos com original mais algumas dezenas de vídeos. O total ocupado aparece no `/admin`.
+**Vídeos** são aceitos até **4 GB** (cerca de 10 minutos em 4K). Vídeos e arquivos acima de 20 MB vão **em pedaços** de 10 MB ou mais: se a internet cair, só o pedaço que falhou é reenviado. O celular também tira uma capa do vídeo para a galeria.
+
+**Espaço:** o R2 dá **10 GB grátis**, o bastante para ~2.000 fotos com original. Com muitos vídeos grandes, o excedente custa **US$ 0,015 por GB por mês** (50 GB a mais ≈ US$ 0,75/mês), e não há cobrança pelo tráfego. O total ocupado aparece no `/admin`. Para ser cobrado, a Cloudflare usa o cartão cadastrado no Passo 2.
+
+> Vídeos do iPhone em HEVC podem não tocar em alguns celulares Android antigos ou no Firefox. O botão de baixar funciona sempre.
 
 ---
 
@@ -56,11 +60,13 @@ O plano grátis pausa o projeto após 7 dias sem uso. Para evitar isso, a Vercel
        "AllowedOrigins": ["https://SEU-SITE.vercel.app"],
        "AllowedMethods": ["GET", "PUT"],
        "AllowedHeaders": ["Content-Type"],
+       "ExposeHeaders": ["ETag"],
        "MaxAgeSeconds": 3600
      }
    ]
    ```
    Se depois usar um domínio próprio para o site, adicione-o na lista também.
+   O `"ExposeHeaders": ["ETag"]` é **obrigatório**: sem ele, vídeos e arquivos grandes não conseguem ser enviados.
 5. **Chaves de acesso**: na página do R2, **Manage API tokens → Create API token**:
    - Permissions: **Object Read & Write**
    - Specify bucket: **casamento-fotos**

@@ -1,12 +1,12 @@
 // POST /api/confirm  → depois do envio ao R2, confere os arquivos e registra no banco.
-// Corpo: { codigo, id, tipo, originalExt, temOriginal, nome, legenda, mesa, largura, altura }
+// Corpo: { codigo, id, tipo, originalExt, temOriginal, pedacos?: { uploadId, partes }, nome, legenda, mesa, largura, altura }
 import {
-  db, keys, objectSize, deleteObjects, uploadCodeOk, UUID_RE, clean, limparExt, toPhoto, VIDEO_MAX, sendError,
+  db, keys, objectSize, deleteObjects, uploadCodeOk, UUID_RE, clean, limparExt, toPhoto, concluirEnvioEmPedacos,
+  VIDEO_MAX, FOTO_ORIGINAL_MAX, sendError,
 } from './_lib.js';
 
 const MAX_THUMB = 1 * 1024 * 1024; // 1 MB
 const MAX_MEDIA = 6 * 1024 * 1024; // 6 MB
-const MAX_ORIGINAL = 50 * 1024 * 1024; // 50 MB
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ erro: 'Use POST' });
@@ -19,6 +19,20 @@ export default async function handler(req, res) {
     const ext = limparExt(b.originalExt) || null;
     const k = keys(b.id, ext, tipo);
     const todos = [k.thumb, k.medium, k.original];
+
+    // Já registrado (o celular repetiu a confirmação depois de uma falha de rede)
+    const ja = await db().from('fotos').select().eq('id', b.id).maybeSingle();
+    if (ja.error) throw ja.error;
+    if (ja.data) return res.json({ foto: toPhoto(ja.data) });
+
+    // Arquivo enviado em pedaços: junta tudo num arquivo só
+    if (k.original && b.temOriginal && typeof b.pedacos?.uploadId === 'string') {
+      const ok = await concluirEnvioEmPedacos(k.original, b.pedacos.uploadId, b.pedacos.partes);
+      if (!ok && tipo === 'video') {
+        await deleteObjects(todos);
+        return res.status(400).json({ erro: 'O envio do vídeo não terminou. Tente de novo.' });
+      }
+    }
 
     const [thumbSize, mediumSize, originalSize] = await Promise.all([
       objectSize(k.thumb),
@@ -35,7 +49,7 @@ export default async function handler(req, res) {
         await deleteObjects(todos);
         return res.status(400).json({ erro: 'O envio da foto não terminou. Tente de novo.' });
       }
-      if (originalSize > MAX_ORIGINAL) {
+      if (originalSize > FOTO_ORIGINAL_MAX) {
         await deleteObjects([k.original]);
         temOriginal = false;
       }

@@ -1,5 +1,8 @@
 // Código compartilhado pelas funções da API (arquivos que começam com "_" não viram rota na Vercel).
-import { S3Client, PutObjectCommand, HeadObjectCommand, DeleteObjectsCommand } from '@aws-sdk/client-s3';
+import {
+  S3Client, PutObjectCommand, HeadObjectCommand, DeleteObjectsCommand,
+  CreateMultipartUploadCommand, UploadPartCommand, CompleteMultipartUploadCommand, AbortMultipartUploadCommand,
+} from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { createClient } from '@supabase/supabase-js';
 import { timingSafeEqual } from 'node:crypto';
@@ -35,7 +38,10 @@ export function db() {
   return _db;
 }
 
-export const VIDEO_MAX = 200 * 1024 * 1024; // 200 MB (≈ 1 minuto em Full HD)
+const MB = 1024 * 1024;
+export const VIDEO_MAX = 4096 * MB; // 4 GB (≈ 10 minutos em 4K) — mude aqui e em src/lib/api.js
+export const FOTO_ORIGINAL_MAX = 500 * MB;
+export const LIMITE_ENVIO_SIMPLES = 20 * MB; // acima disso o arquivo vai em pedaços
 export const EXT_FOTO = new Set(['jpg', 'jpeg', 'png', 'heic', 'heif', 'webp', 'gif', 'avif', 'tif', 'tiff', 'dng']);
 export const EXT_VIDEO = new Set(['mp4', 'mov', 'm4v', 'webm', '3gp', 'hevc', 'mkv', 'avi']);
 
@@ -56,6 +62,51 @@ export const presignPut = (key, contentType) =>
   getSignedUrl(r2(), new PutObjectCommand({ Bucket: BUCKET(), Key: key, ContentType: contentType }), {
     expiresIn: 60 * 60, // 1 hora: dá tempo de reenviar um vídeo grande numa internet lenta
   });
+
+/**
+ * Envio em pedaços (multipart): cada pedaço tem sua própria URL e, se falhar,
+ * só ele é reenviado. O R2 exige pedaços do mesmo tamanho (menos o último), de no mínimo 5 MB.
+ */
+export async function iniciarEnvioEmPedacos(key, contentType, tamanho, nomeParaBaixar) {
+  const parteTamanho = Math.max(10 * MB, Math.ceil(tamanho / 200 / MB) * MB); // no máximo ~200 pedaços
+  const total = Math.max(1, Math.ceil(tamanho / parteTamanho));
+  const { UploadId } = await r2().send(
+    new CreateMultipartUploadCommand({
+      Bucket: BUCKET(),
+      Key: key,
+      ContentType: contentType,
+      // Faz o link do vídeo baixar o arquivo (o player da galeria continua tocando normalmente)
+      ...(nomeParaBaixar ? { ContentDisposition: `attachment; filename="${nomeParaBaixar}"` } : {}),
+    })
+  );
+  const urls = await Promise.all(
+    Array.from({ length: total }, (_, i) =>
+      getSignedUrl(r2(), new UploadPartCommand({ Bucket: BUCKET(), Key: key, UploadId, PartNumber: i + 1 }), {
+        expiresIn: 24 * 60 * 60, // 24 h: dá tempo mesmo numa internet bem lenta
+      })
+    )
+  );
+  return { uploadId: UploadId, parteTamanho, urls };
+}
+
+export async function concluirEnvioEmPedacos(key, uploadId, partes) {
+  const Parts = (Array.isArray(partes) ? partes : [])
+    .filter((p) => Number.isInteger(p?.PartNumber) && typeof p?.ETag === 'string')
+    .map((p) => ({ PartNumber: p.PartNumber, ETag: p.ETag }))
+    .sort((a, b) => a.PartNumber - b.PartNumber);
+  try {
+    await r2().send(
+      new CompleteMultipartUploadCommand({ Bucket: BUCKET(), Key: key, UploadId: uploadId, MultipartUpload: { Parts } })
+    );
+    return true;
+  } catch (e) {
+    // Confirmação repetida (o arquivo já foi montado antes): está tudo certo
+    if ((await objectSize(key).catch(() => null)) > 0) return true;
+    console.error('Falha ao juntar os pedaços', e?.name, e?.message);
+    await r2().send(new AbortMultipartUploadCommand({ Bucket: BUCKET(), Key: key, UploadId: uploadId })).catch(() => {});
+    return false;
+  }
+}
 
 /** Tamanho do arquivo no R2, ou null se não existir. */
 export async function objectSize(key) {
