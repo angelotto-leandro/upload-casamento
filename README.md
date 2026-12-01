@@ -1,6 +1,6 @@
 # Álbum do Casamento · Leandro & Jessica
 
-Site para os convidados enviarem as fotos da festa: cada mesa tem um QR code, a pessoa aponta a câmera, escolhe as fotos e elas vão para o álbum. Tudo em serviços gratuitos:
+Site para os convidados enviarem as fotos e vídeos da festa: cada mesa tem um QR code, a pessoa aponta a câmera, escolhe os arquivos e eles vão para o álbum. Tudo em serviços gratuitos:
 
 | Parte | Serviço | Para quê |
 |---|---|---|
@@ -10,7 +10,11 @@ Site para os convidados enviarem as fotos da festa: cada mesa tem um QR code, a 
 
 **Páginas:** `/` (capa) · `/upload` (enviar) · `/galeria` · `/admin` (área dos noivos: baixar tudo, ocultar ou excluir fotos e imprimir os QR codes).
 
+Na galeria, o botão **Admin** (cadeado) pede a `ADMIN_PASSWORD`: com ele vocês podem excluir fotos ali mesmo e abrir o **Painel** (`/admin`).
+
 Cada foto é salva em 3 versões: uma **miniatura** para a grade da galeria, uma **média** (2048 px) para ver e baixar, e o **original** do celular para vocês. As versões menores são feitas no próprio celular do convidado, então o envio é rápido e quase nada passa pela Vercel.
+
+**Vídeos** são aceitos até **200 MB** (cerca de 1 minuto em Full HD); o celular tira uma capa do vídeo para a galeria. Com os 10 GB grátis do R2, cabem ~2.000 fotos com original mais algumas dezenas de vídeos. O total ocupado aparece no `/admin`.
 
 ---
 

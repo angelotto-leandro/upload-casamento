@@ -35,16 +35,26 @@ export function db() {
   return _db;
 }
 
-// Caminhos das 3 versões de cada foto no R2
-export const keys = (id, originalExt) => ({
+export const VIDEO_MAX = 200 * 1024 * 1024; // 200 MB (≈ 1 minuto em Full HD)
+export const EXT_FOTO = new Set(['jpg', 'jpeg', 'png', 'heic', 'heif', 'webp', 'gif', 'avif', 'tif', 'tiff', 'dng']);
+export const EXT_VIDEO = new Set(['mp4', 'mov', 'm4v', 'webm', '3gp', 'hevc', 'mkv', 'avi']);
+
+/**
+ * Caminhos no R2.
+ * Foto:  miniatura (grade) + média (ao abrir) + original (para os noivos)
+ * Vídeo: miniatura (capa, opcional) + o próprio vídeo
+ */
+export const keys = (id, originalExt, tipo = 'foto') => ({
   thumb: `fotos/${id}/miniatura.jpg`,
-  medium: `fotos/${id}/media.jpg`,
-  original: originalExt ? `fotos/${id}/original.${originalExt}` : null,
+  medium: tipo === 'foto' ? `fotos/${id}/media.jpg` : null,
+  original: originalExt ? `fotos/${id}/${tipo === 'video' ? 'video' : 'original'}.${originalExt}` : null,
 });
+
+export const limparExt = (ext) => String(ext || '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 5);
 
 export const presignPut = (key, contentType) =>
   getSignedUrl(r2(), new PutObjectCommand({ Bucket: BUCKET(), Key: key, ContentType: contentType }), {
-    expiresIn: 15 * 60,
+    expiresIn: 60 * 60, // 1 hora: dá tempo de reenviar um vídeo grande numa internet lenta
   });
 
 /** Tamanho do arquivo no R2, ou null se não existir. */
@@ -67,23 +77,37 @@ export async function deleteObjects(keyList) {
 /** Converte uma linha do banco no formato que o site usa. */
 export function toPhoto(row, { withOriginal = false } = {}) {
   const base = PUBLIC_URL();
-  const k = keys(row.id, row.tem_original ? row.original_ext : null);
+  const video = row.tipo === 'video';
+  const k = keys(row.id, row.tem_original ? row.original_ext : null, row.tipo);
   const photo = {
     id: row.id,
     criadoEm: row.created_at,
+    tipo: video ? 'video' : 'foto',
     nome: row.nome,
+    legenda: row.legenda,
     mesa: row.mesa,
-    recado: row.recado,
     largura: row.largura,
     altura: row.altura,
-    miniatura: `${base}/${k.thumb}`,
-    media: `${base}/${k.medium}`,
+    miniatura: row.tem_miniatura ? `${base}/${k.thumb}` : null,
+    media: video ? null : `${base}/${k.medium}`,
+    video: video && k.original ? `${base}/${k.original}` : null,
   };
   if (withOriginal) {
     photo.original = k.original ? `${base}/${k.original}` : null;
     photo.originalTamanho = row.original_tamanho;
   }
   return photo;
+}
+
+/** Lê todas as linhas (o Supabase devolve no máximo 1000 por consulta). */
+export async function todasAsLinhas(montarConsulta) {
+  const todas = [];
+  for (let de = 0; ; de += 1000) {
+    const { data, error } = await montarConsulta().range(de, de + 999);
+    if (error) throw error;
+    todas.push(...data);
+    if (data.length < 1000) return todas;
+  }
 }
 
 const safeEqual = (a, b) => {

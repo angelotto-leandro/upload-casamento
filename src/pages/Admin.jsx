@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import QRCode from 'qrcode';
-import { ArrowLeft, Download, Eye, EyeOff, Loader2, LogOut, Printer, QrCode, Images, Trash2 } from 'lucide-react';
+import { ArrowLeft, Download, Eye, EyeOff, Loader2, LogOut, Printer, QrCode, Images, Trash2, Video } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { CASAL } from '@/config';
 import { admin } from '@/lib/api';
@@ -101,7 +101,7 @@ export default function Admin() {
     <div className="min-h-[100svh] bg-background text-foreground">
       <header className="no-print sticky top-0 z-20 border-b bg-background/90 backdrop-blur">
         <div className="mx-auto max-w-6xl flex items-center gap-2 px-4 h-16">
-          <Link to="/" className="p-2 -ml-2 text-muted-foreground hover:text-foreground" aria-label="Voltar">
+          <Link to="/galeria" className="p-2 -ml-2 text-muted-foreground hover:text-foreground" aria-label="Voltar">
             <ArrowLeft className="w-5 h-5" />
           </Link>
           <h1 className="font-heading text-2xl font-semibold flex-1">Área dos noivos</h1>
@@ -194,7 +194,7 @@ function AbaFotos({ senha, dados, setDados, recarregar }) {
   return (
     <main className="mx-auto max-w-6xl px-4 py-6">
       <section className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        <Numero rotulo="Fotos" valor={fotos.length} />
+        <Numero rotulo="Fotos e vídeos" valor={fotos.length} />
         <Numero rotulo="Com original" valor={totais.originais} />
         <Numero rotulo="Tamanho dos originais" valor={formatarTamanho(totais.tamanho)} />
         <Numero rotulo="Ocultas na galeria" valor={totais.ocultas} />
@@ -205,7 +205,7 @@ function AbaFotos({ senha, dados, setDados, recarregar }) {
           <div className="flex-1">
             <h2 className="font-medium">Baixar todas as fotos</h2>
             <p className="text-sm text-muted-foreground mt-1">
-              Baixa a versão original de cada foto (ou a versão média, quando o original não chegou).
+              Baixa o original de cada foto e vídeo (ou a versão média da foto, quando o original não chegou).
               {podeSalvarEmPasta()
                 ? ' Você escolhe uma pasta no computador e as fotos são salvas direto nela. Se parar no meio, é só rodar de novo: as que já estão na pasta são puladas.'
                 : ' As fotos vêm em arquivos ZIP de até 500 MB. Use um computador; no Chrome ou Edge as fotos podem ir direto para uma pasta.'}
@@ -232,8 +232,17 @@ function AbaFotos({ senha, dados, setDados, recarregar }) {
       <ul className="mt-6 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
         {[...fotos].reverse().map((f) => (
           <li key={f.id} className={cn('rounded-xl border bg-white overflow-hidden', f.oculta && 'opacity-50')}>
-            <a href={f.original || f.media} target="_blank" rel="noreferrer" className="block aspect-square bg-muted">
-              <img src={f.miniatura} alt="" loading="lazy" className="h-full w-full object-cover" />
+            <a href={f.original || f.media} target="_blank" rel="noreferrer" className="relative block aspect-square bg-muted">
+              {f.miniatura ? (
+                <img src={f.miniatura} alt="" loading="lazy" className="h-full w-full object-cover" />
+              ) : (
+                <span className="flex h-full items-center justify-center text-muted-foreground">
+                  <Video className="w-8 h-8" />
+                </span>
+              )}
+              {f.tipo === 'video' && (
+                <span className="absolute bottom-1.5 left-1.5 rounded-full bg-black/60 px-2 py-0.5 text-[10px] text-white">Vídeo</span>
+              )}
             </a>
             <div className="p-2 text-xs">
               <p className="truncate font-medium">{f.nome || 'Sem nome'}</p>
@@ -241,7 +250,7 @@ function AbaFotos({ senha, dados, setDados, recarregar }) {
                 {f.mesa ? `Mesa ${f.mesa} · ` : ''}
                 {new Date(f.criadoEm).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}
               </p>
-              {f.recado && <p className="mt-1 line-clamp-2 italic text-muted-foreground">“{f.recado}”</p>}
+              {f.legenda && <p className="mt-1 line-clamp-2 italic text-muted-foreground">“{f.legenda}”</p>}
               <div className="mt-2 flex gap-1">
                 <Button variant="outline" size="sm" className="flex-1 h-7" onClick={() => alternarOculta(f)} title={f.oculta ? 'Mostrar na galeria' : 'Ocultar da galeria'}>
                   {f.oculta ? <Eye /> : <EyeOff />}
