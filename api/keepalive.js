@@ -4,8 +4,8 @@ import { db, sendError } from './_lib.js';
 
 export default async function handler(req, res) {
   try {
-    const { count, error } = await db().from('fotos').select('id', { count: 'exact', head: true });
-    if (error) throw error;
+    const { count, error, status } = await db().from('fotos').select('id', { count: 'exact' }).limit(1);
+    if (error) throw { ...error, status };
     res.json({ ok: true, fotos: count, hora: new Date().toISOString() });
   } catch (err) {
     sendError(res, err);

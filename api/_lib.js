@@ -245,8 +245,21 @@ export const clean = (v, max) => {
   return s ? s.slice(0, max) : null;
 };
 
+/** Resumo do erro sem nenhum dado secreto (para mostrar na tela e no diagnóstico). */
+export function resumoDoErro(err) {
+  const nome = err?.name && err.name !== 'Error' ? `${err.name}: ` : '';
+  const codigo = err?.code ? `${err.code} ` : '';
+  const texto =
+    err?.message || err?.details || err?.hint || (err?.status ? `HTTP ${err.status}` : '') ||
+    (typeof err === 'string' ? err : JSON.stringify(err ?? '')) || 'erro desconhecido';
+  return `${nome}${codigo}${texto}`.replace(/[A-Za-z0-9_\-+/=]{32,}/g, '[…]').slice(0, 180);
+}
+
 export function sendError(res, err) {
   console.error(err);
-  const visivel = /^(Variável|O R2 não apagou)/.test(err?.message || '');
-  res.status(500).json({ erro: visivel ? err.message : 'Erro no servidor. Tente de novo.' });
+  const msg = err?.message || '';
+  if (/^(Variável|O R2 não apagou)/.test(msg)) return res.status(500).json({ erro: msg });
+  // Diz qual parte falhou: o armazenamento (R2) ou o banco (Supabase)
+  const parte = err?.$metadata ? 'armazenamento R2' : err instanceof Error ? 'servidor' : 'banco de dados Supabase';
+  res.status(500).json({ erro: `Erro no servidor (${parte}: ${resumoDoErro(err)}). Tente de novo.` });
 }
