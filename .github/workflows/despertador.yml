@@ -1,0 +1,23 @@
+# Segundo despertador do Supabase (o primeiro é o cron da Vercel, em vercel.json).
+# Todo dia chama /api/keepalive, que grava no banco. Se o site ou o banco estiver fora do ar,
+# esta tarefa falha e aparece com um X vermelho na aba Actions do GitHub.
+name: Despertador do Supabase
+
+on:
+  schedule:
+    - cron: '47 21 * * *' # todo dia às 18h47 (Brasília), longe do horário da Vercel
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  acordar:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Chamar o despertador do site
+        run: |
+          curl --fail-with-body --silent --show-error --retry 3 --retry-delay 20 --max-time 60 \
+            https://upload-casamento.vercel.app/api/keepalive
+          echo
+          echo "Supabase acordado."

@@ -21,3 +21,10 @@ create index if not exists fotos_galeria_idx on public.fotos (oculta, created_at
 -- Segurança: o site nunca acessa o banco direto, só pela API da Vercel (com a chave secreta).
 -- Com RLS ligado e nenhuma regra criada, a chave pública não consegue ler nem gravar nada.
 alter table public.fotos enable row level security;
+
+-- "Despertador": o site grava aqui todo dia para o Supabase grátis não pausar o projeto.
+create table if not exists public.despertador (
+  id         int primary key,
+  acordou_em timestamptz not null default now()
+);
+alter table public.despertador enable row level security;

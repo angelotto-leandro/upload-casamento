@@ -29,9 +29,12 @@ export default async function handler(req, res) {
 
     if (acao === 'listar') {
       const linhas = await todasAsLinhas(() => db().from('fotos').select('*').order('created_at', { ascending: true }));
+      const desp = await db().from('despertador').select('acordou_em').eq('id', 1).maybeSingle();
       res.setHeader('Cache-Control', 'no-store');
       return res.json({
         codigo: process.env.UPLOAD_CODE || '', // para montar os QR codes
+        // null = tabela ainda não criada; undefined = nunca rodou
+        despertador: desp.error ? null : desp.data?.acordou_em ?? undefined,
         fotos: linhas.map((r) => ({ ...toPhoto(r, { withOriginal: true }), oculta: r.oculta })),
       });
     }

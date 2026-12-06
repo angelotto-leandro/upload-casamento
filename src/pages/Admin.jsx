@@ -214,6 +214,8 @@ function AbaFotos({ senha, dados, setDados, recarregar }) {
 
   return (
     <main className="mx-auto max-w-6xl px-4 py-6">
+      <Despertador quando={dados.despertador} />
+
       <Espaco espaco={espaco} onLimpar={limparSoltos} />
 
       <section className="mt-5 grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -287,6 +289,32 @@ function AbaFotos({ senha, dados, setDados, recarregar }) {
         ))}
       </ul>
     </main>
+  );
+}
+
+/** Mostra quando o despertador do Supabase rodou pela última vez. */
+function Despertador({ quando }) {
+  const horas = quando ? (Date.now() - new Date(quando).getTime()) / 36e5 : Infinity;
+  const ok = horas < 36;
+  const texto =
+    quando === null
+      ? 'Falta criar a tabela "despertador" no Supabase (veja o SQL no README).'
+      : !quando
+        ? 'Ainda não rodou nenhuma vez. Ele roda uma vez por dia.'
+        : `Último: ${new Date(quando).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}` +
+          (ok ? '' : ' — parou de rodar! O Supabase pode pausar em alguns dias.');
+  return (
+    <section
+      className={cn(
+        'mb-5 flex items-start gap-3 rounded-2xl border p-4 text-sm',
+        ok ? 'bg-white' : 'border-destructive/40 bg-destructive/5 text-destructive'
+      )}
+    >
+      <span className={cn('mt-1 h-2.5 w-2.5 shrink-0 rounded-full', ok ? 'bg-green-500' : 'bg-destructive')} />
+      <p>
+        <strong className="font-medium">Despertador do Supabase:</strong> {texto}
+      </p>
+    </section>
   );
 }
 

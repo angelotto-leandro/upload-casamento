@@ -40,7 +40,13 @@ Os nomes e a data ficam em [`src/config.js`](src/config.js).
 
 > Diferente do Meu Bolso, aqui a chave usada é a **secreta**. Ela fica **só na Vercel**, nunca no código. O site nunca fala direto com o banco, só pela API.
 
-O plano grátis pausa o projeto após 7 dias sem uso. Para evitar isso, a Vercel chama `/api/keepalive` todo dia (veja `vercel.json`).
+O plano grátis pausa o projeto com pouca atividade no banco por 7 dias. Para evitar isso, há **dois despertadores** que chamam `/api/keepalive` todo dia, e ele **grava** a hora na tabela `despertador`:
+- o cron da Vercel (`vercel.json`), às 7h23 de Brasília;
+- o GitHub Actions (`.github/workflows/despertador.yml`), às 18h47. Se falhar, aparece um X vermelho na aba **Actions**.
+
+O `/admin` mostra quando o despertador rodou pela última vez, e fica vermelho se ele parar.
+
+**Se o site mostrar "Erro no servidor (banco de dados Supabase…)"**, abra o painel do Supabase: se o projeto estiver **Paused**, clique em **Restore project**. Para ver o que está falhando, abra `/api/diagnostico`.
 
 ---
 
