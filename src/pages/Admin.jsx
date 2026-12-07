@@ -292,17 +292,16 @@ function AbaFotos({ senha, dados, setDados, recarregar }) {
   );
 }
 
-/** Mostra quando o despertador do Supabase rodou pela última vez. */
+/** Mostra quando cada despertador do Supabase rodou pela última vez. */
 function Despertador({ quando }) {
-  const horas = quando ? (Date.now() - new Date(quando).getTime()) / 36e5 : Infinity;
-  const ok = horas < 36;
-  const texto =
-    quando === null
-      ? 'Falta criar a tabela "despertador" no Supabase (veja o SQL no README).'
-      : !quando
-        ? 'Ainda não rodou nenhuma vez. Ele roda uma vez por dia.'
-        : `Último: ${new Date(quando).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}` +
-          (ok ? '' : ' — parou de rodar! O Supabase pode pausar em alguns dias.');
+  const horasDesde = (d) => (d ? (Date.now() - new Date(d).getTime()) / 36e5 : Infinity);
+  const quandoFoi = (d) => (d ? new Date(d).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : 'ainda não rodou');
+  const ultimo = quando ? Math.min(...Object.values(quando).map(horasDesde)) : Infinity;
+  const ok = ultimo < 36;
+  const fontes = [
+    ['Vercel', quando?.vercel],
+    ['GitHub', quando?.github],
+  ];
   return (
     <section
       className={cn(
@@ -311,9 +310,24 @@ function Despertador({ quando }) {
       )}
     >
       <span className={cn('mt-1 h-2.5 w-2.5 shrink-0 rounded-full', ok ? 'bg-green-500' : 'bg-destructive')} />
-      <p>
-        <strong className="font-medium">Despertador do Supabase:</strong> {texto}
-      </p>
+      <div>
+        <strong className="font-medium">Despertador do Supabase</strong>
+        {quando === null ? (
+          <p>Falta criar a tabela "despertador" no Supabase (veja o SQL no README).</p>
+        ) : (
+          <>
+            <ul className="mt-1 space-y-0.5">
+              {fontes.map(([nome, d]) => (
+                <li key={nome} className={cn(!ok ? '' : horasDesde(d) < 36 ? 'text-foreground' : 'text-amber-700')}>
+                  {nome}: {quandoFoi(d)}
+                  {d && horasDesde(d) >= 36 && ' (atrasado)'}
+                </li>
+              ))}
+            </ul>
+            {!ok && <p className="mt-1">Nenhum despertador rodou nas últimas 36 horas. O Supabase pode pausar em alguns dias.</p>}
+          </>
+        )}
+      </div>
     </section>
   );
 }

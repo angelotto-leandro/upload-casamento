@@ -29,12 +29,14 @@ export default async function handler(req, res) {
 
     if (acao === 'listar') {
       const linhas = await todasAsLinhas(() => db().from('fotos').select('*').order('created_at', { ascending: true }));
-      const desp = await db().from('despertador').select('acordou_em').eq('id', 1).maybeSingle();
+      const desp = await db().from('despertador').select('id, acordou_em');
       res.setHeader('Cache-Control', 'no-store');
       return res.json({
         codigo: process.env.UPLOAD_CODE || '', // para montar os QR codes
-        // null = tabela ainda não criada; undefined = nunca rodou
-        despertador: desp.error ? null : desp.data?.acordou_em ?? undefined,
+        // null = tabela ainda não criada; senão { vercel, github, manual } com a última vez de cada um
+        despertador: desp.error
+          ? null
+          : Object.fromEntries((desp.data || []).map((d) => [['', 'vercel', 'github', 'manual'][d.id] || 'outro', d.acordou_em])),
         fotos: linhas.map((r) => ({ ...toPhoto(r, { withOriginal: true }), oculta: r.oculta })),
       });
     }
