@@ -3,8 +3,9 @@
 //        { acao: 'listar' }                  → todas as fotos, com o link do original
 //        { acao: 'espaco' }                  → quanto o bucket do R2 está ocupando (e os arquivos soltos)
 //        { acao: 'limpar' }                  → apaga arquivos de envios que não terminaram
-//        { acao: 'ocultar', id, oculta }     → esconde/mostra uma foto na galeria
-//        { acao: 'excluir', id }             → apaga a foto do R2 e do banco
+//        { acao: 'ocultar', ids, oculta }    → esconde/mostra fotos na galeria
+//        { acao: 'excluir', ids }            → apaga as fotos do R2 e do banco
+//        (aceita também { id } para uma foto só; até 200 por vez)
 import { db, keys, deleteObjects, espacoUsado, limparSoltos, adminOk, toPhoto, todasAsLinhas, UUID_RE, sendError } from './_lib.js';
 
 export default async function handler(req, res) {
@@ -15,7 +16,7 @@ export default async function handler(req, res) {
   if (!adminOk(req)) return res.status(401).json({ erro: 'Senha incorreta.' });
 
   try {
-    const { acao, id } = req.body ?? {};
+    const { acao } = req.body ?? {};
 
     if (acao === 'entrar') return res.json({ ok: true });
 
@@ -41,22 +42,30 @@ export default async function handler(req, res) {
       });
     }
 
-    if (!UUID_RE.test(id || '')) return res.status(400).json({ erro: 'Foto inválida.' });
+    const ids = [...new Set(Array.isArray(req.body.ids) ? req.body.ids : [req.body.id])];
+    if (!ids.length || ids.length > 200 || !ids.every((x) => UUID_RE.test(x || ''))) {
+      return res.status(400).json({ erro: 'Fotos inválidas.' });
+    }
 
     if (acao === 'ocultar') {
-      const { error } = await db().from('fotos').update({ oculta: !!req.body.oculta }).eq('id', id);
+      const { error } = await db().from('fotos').update({ oculta: !!req.body.oculta }).in('id', ids);
       if (error) throw error;
       return res.json({ ok: true });
     }
 
     if (acao === 'excluir') {
-      const { data, error } = await db().from('fotos').select('tipo, original_ext, tem_original').eq('id', id).maybeSingle();
+      const { data, error } = await db().from('fotos').select('id, tipo, original_ext, tem_original').in('id', ids);
       if (error) throw error;
-      const k = keys(id, data?.tem_original ? data.original_ext : null, data?.tipo);
-      await deleteObjects([k.thumb, k.medium, k.original]);
-      const del = await db().from('fotos').delete().eq('id', id);
+      const porId = new Map((data || []).map((r) => [r.id, r]));
+      const chaves = ids.flatMap((id) => {
+        const r = porId.get(id);
+        const k = keys(id, r?.tem_original ? r.original_ext : null, r?.tipo);
+        return [k.thumb, k.medium, k.original];
+      });
+      await deleteObjects(chaves); // primeiro os arquivos; só depois some do banco
+      const del = await db().from('fotos').delete().in('id', ids);
       if (del.error) throw del.error;
-      return res.json({ ok: true });
+      return res.json({ ok: true, apagadas: ids.length });
     }
 
     res.status(400).json({ erro: 'Ação desconhecida.' });

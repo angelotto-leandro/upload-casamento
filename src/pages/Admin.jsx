@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import QRCode from 'qrcode';
-import { ArrowLeft, Download, Eye, EyeOff, Loader2, LogOut, Printer, QrCode, Images, Trash2, Video } from 'lucide-react';
+import { ArrowLeft, Check, Download, Eye, EyeOff, Loader2, LogOut, Printer, QrCode, Images, Trash2, Video, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { CASAL } from '@/config';
 import { admin } from '@/lib/api';
@@ -193,24 +193,75 @@ function AbaFotos({ senha, dados, setDados, recarregar }) {
     }
   }
 
-  async function alternarOculta(f) {
-    try {
-      await admin(senha, { acao: 'ocultar', id: f.id, oculta: !f.oculta });
-      setDados((d) => ({ ...d, fotos: d.fotos.map((x) => (x.id === f.id ? { ...x, oculta: !f.oculta } : x)) }));
-    } catch (e) {
-      alert(e.message);
+  // ── Seleção de várias fotos ──
+  const [sel, setSel] = useState(() => new Set());
+  const [ocupado, setOcupado] = useState('');
+  const selecionando = sel.size > 0;
+  const alternarSel = (id) =>
+    setSel((atual) => {
+      const novo = new Set(atual);
+      novo.has(id) ? novo.delete(id) : novo.add(id);
+      return novo;
+    });
+  // Some da seleção o que não existe mais (ex.: depois de "Atualizar")
+  useEffect(() => {
+    setSel((atual) => {
+      const existe = new Set(fotos.map((f) => f.id));
+      const novo = new Set([...atual].filter((id) => existe.has(id)));
+      return novo.size === atual.size ? atual : novo;
+    });
+  }, [fotos]);
+
+  /** Manda a ação em lotes de 100 (a API aceita até 200 por vez). */
+  async function emLotes(ids, acao, extra, aoTerminarLote) {
+    for (let i = 0; i < ids.length; i += 100) {
+      const lote = ids.slice(i, i + 100);
+      await admin(senha, { acao, ids: lote, ...extra });
+      aoTerminarLote(lote);
+      if (ids.length > 100) setOcupado(`${Math.min(i + 100, ids.length)} / ${ids.length}`);
     }
   }
 
-  async function excluir(f) {
-    if (!confirm('Excluir esta foto para sempre? Ela some da galeria e do armazenamento.')) return;
+  async function ocultarVarias(ids, oculta) {
+    setOcupado('…');
     try {
-      await admin(senha, { acao: 'excluir', id: f.id });
-      setDados((d) => ({ ...d, fotos: d.fotos.filter((x) => x.id !== f.id) }));
+      await emLotes(ids, 'ocultar', { oculta }, (lote) => {
+        const s = new Set(lote);
+        setDados((d) => ({ ...d, fotos: d.fotos.map((x) => (s.has(x.id) ? { ...x, oculta } : x)) }));
+      });
+      setSel(new Set());
     } catch (e) {
       alert(e.message);
+    } finally {
+      setOcupado('');
     }
   }
+
+  async function excluirVarias(ids) {
+    const n = ids.length;
+    const texto =
+      n === 1
+        ? 'Excluir esta foto para sempre? Ela some da galeria e do armazenamento.'
+        : `Excluir ${n} fotos/vídeos para sempre? Eles somem da galeria e do armazenamento. Não dá para desfazer.`;
+    if (!confirm(texto)) return;
+    setOcupado('…');
+    try {
+      await emLotes(ids, 'excluir', {}, (lote) => {
+        const s = new Set(lote);
+        setDados((d) => ({ ...d, fotos: d.fotos.filter((x) => !s.has(x.id)) }));
+        setSel((atual) => new Set([...atual].filter((id) => !s.has(id))));
+      });
+    } catch (e) {
+      alert(e.message);
+    } finally {
+      setOcupado('');
+    }
+  }
+
+  const alternarOculta = (f) => ocultarVarias([f.id], !f.oculta);
+  const excluir = (f) => excluirVarias([f.id]);
+  const idsSel = [...sel];
+  const todasSel = fotos.length > 0 && sel.size === fotos.length;
 
   return (
     <main className="mx-auto max-w-6xl px-4 py-6">
@@ -254,10 +305,55 @@ function AbaFotos({ senha, dados, setDados, recarregar }) {
         {msg && <p className="mt-3 text-sm">{msg}</p>}
       </section>
 
-      <ul className="mt-6 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
+      <div className="mt-6 flex flex-wrap items-center gap-2 text-sm">
+        <p className="flex-1 text-muted-foreground">
+          {selecionando ? `${sel.size} selecionada(s)` : 'Toque no quadradinho de uma foto para selecionar várias.'}
+        </p>
+        {fotos.length > 0 && (
+          <Button variant="outline" size="sm" onClick={() => setSel(todasSel ? new Set() : new Set(fotos.map((f) => f.id)))}>
+            {todasSel ? 'Desmarcar todas' : 'Selecionar todas'}
+          </Button>
+        )}
+      </div>
+
+      <ul className={cn('mt-3 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3', selecionando && 'pb-24')}>
         {[...fotos].reverse().map((f) => (
-          <li key={f.id} className={cn('rounded-xl border bg-white overflow-hidden', f.oculta && 'opacity-50')}>
-            <a href={f.original || f.media} target="_blank" rel="noreferrer" className="relative block aspect-square bg-muted">
+          <li
+            key={f.id}
+            className={cn(
+              'relative rounded-xl border bg-white overflow-hidden',
+              sel.has(f.id) && 'ring-2 ring-primary border-primary'
+            )}
+          >
+            <button
+              type="button"
+              onClick={() => alternarSel(f.id)}
+              aria-label={sel.has(f.id) ? 'Desmarcar' : 'Selecionar'}
+              aria-pressed={sel.has(f.id)}
+              className="absolute top-1.5 left-1.5 z-10 p-1"
+            >
+              <span
+                className={cn(
+                  'flex h-6 w-6 items-center justify-center rounded-md border-2 shadow-sm',
+                  sel.has(f.id) ? 'bg-primary border-primary text-white' : 'bg-white/85 border-white'
+                )}
+              >
+                {sel.has(f.id) && <Check className="w-4 h-4" strokeWidth={3} />}
+              </span>
+            </button>
+            <a
+              href={f.original || f.media}
+              target="_blank"
+              rel="noreferrer"
+              onClick={(e) => {
+                // Com alguma foto marcada, tocar na foto marca/desmarca em vez de abrir
+                if (selecionando) {
+                  e.preventDefault();
+                  alternarSel(f.id);
+                }
+              }}
+              className={cn('relative block aspect-square bg-muted', f.oculta && 'opacity-50')}
+            >
               {f.miniatura ? (
                 <img src={f.miniatura} alt="" loading="lazy" className="h-full w-full object-cover" />
               ) : (
@@ -269,7 +365,7 @@ function AbaFotos({ senha, dados, setDados, recarregar }) {
                 <span className="absolute bottom-1.5 left-1.5 rounded-full bg-black/60 px-2 py-0.5 text-[10px] text-white">Vídeo</span>
               )}
             </a>
-            <div className="p-2 text-xs">
+            <div className={cn('p-2 text-xs', f.oculta && 'opacity-50')}>
               <p className="truncate font-medium">{f.nome || 'Sem nome'}</p>
               <p className="truncate text-muted-foreground">
                 {f.mesa ? `Mesa ${f.mesa} · ` : ''}
@@ -277,10 +373,10 @@ function AbaFotos({ senha, dados, setDados, recarregar }) {
               </p>
               {f.legenda && <p className="mt-1 line-clamp-2 italic text-muted-foreground">“{f.legenda}”</p>}
               <div className="mt-2 flex gap-1">
-                <Button variant="outline" size="sm" className="flex-1 h-7" onClick={() => alternarOculta(f)} title={f.oculta ? 'Mostrar na galeria' : 'Ocultar da galeria'}>
+                <Button variant="outline" size="sm" className="flex-1 h-7" disabled={!!ocupado} onClick={() => alternarOculta(f)} title={f.oculta ? 'Mostrar na galeria' : 'Ocultar da galeria'}>
                   {f.oculta ? <Eye /> : <EyeOff />}
                 </Button>
-                <Button variant="outline" size="sm" className="flex-1 h-7 text-destructive" onClick={() => excluir(f)} title="Excluir">
+                <Button variant="outline" size="sm" className="flex-1 h-7 text-destructive" disabled={!!ocupado} onClick={() => excluir(f)} title="Excluir">
                   <Trash2 />
                 </Button>
               </div>
@@ -288,6 +384,34 @@ function AbaFotos({ senha, dados, setDados, recarregar }) {
           </li>
         ))}
       </ul>
+
+      {selecionando && (
+        <div className="fixed inset-x-0 bottom-0 z-30 border-t bg-background/95 backdrop-blur px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+          <div className="mx-auto max-w-6xl flex flex-wrap items-center gap-2">
+            <button onClick={() => setSel(new Set())} disabled={!!ocupado} aria-label="Cancelar seleção" className="p-2 -ml-2 text-muted-foreground">
+              <X className="w-5 h-5" />
+            </button>
+            <p className="flex-1 text-sm font-medium">
+              {ocupado ? (
+                <span className="inline-flex items-center gap-2">
+                  <Loader2 className="w-4 h-4 animate-spin" /> {ocupado === '…' ? 'Aguarde…' : ocupado}
+                </span>
+              ) : (
+                `${sel.size} selecionada(s)`
+              )}
+            </p>
+            <Button variant="outline" size="sm" disabled={!!ocupado} onClick={() => ocultarVarias(idsSel, true)}>
+              <EyeOff /> <span className="hidden sm:inline">Ocultar</span>
+            </Button>
+            <Button variant="outline" size="sm" disabled={!!ocupado} onClick={() => ocultarVarias(idsSel, false)}>
+              <Eye /> <span className="hidden sm:inline">Mostrar</span>
+            </Button>
+            <Button variant="destructive" size="sm" disabled={!!ocupado} onClick={() => excluirVarias(idsSel)}>
+              <Trash2 /> Excluir {sel.size}
+            </Button>
+          </div>
+        </div>
+      )}
     </main>
   );
 }
